@@ -15,7 +15,12 @@ silently. With `version: '1.1'`, assertions and open content cover nearly all th
 npm install github:radeno/json-schema-to-xsd
 ```
 
-Installing from GitHub builds `dist` (the `prepare` script), with npm and yarn alike.
+Installing from GitHub builds `dist` (the `prepare` script). Yarn 1 runs it only for a git URL, not for the
+`github:` shorthand (which it downloads as an archive):
+
+```sh
+yarn add git+https://github.com/radeno/json-schema-to-xsd.git#<commit>
+```
 
 ## Usage
 
