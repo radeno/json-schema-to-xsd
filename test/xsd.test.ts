@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { type JsonSchema, jsonSchemaToXsd, toModel, toXsdTypes, type XsdOptions } from '../src/index.ts'
 
 const types = (properties: Record<string, JsonSchema>, options: XsdOptions = {}, required: string[] = []): string =>
-  toXsdTypes(toModel({ type: 'object', properties, required }), options)
+  toXsdTypes(toModel({ type: 'object', additionalProperties: false, properties, required }), options)
 
 describe('elements', () => {
   test('a sequence in property order with occurrence and nillable', () => {
@@ -26,7 +26,15 @@ describe('elements', () => {
   })
 
   test('nested objects get a type named after their path, defined before their parent', () => {
-    expect(types({ person: { type: 'object', properties: { address: { type: 'object', properties: {} } } } })).toMatch(
+    expect(
+      types({
+        person: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { address: { type: 'object', additionalProperties: false, properties: {} } },
+        },
+      }),
+    ).toMatch(
       /^<xs:complexType name="PersonAddressType">.*<xs:complexType name="PersonType">.*<xs:complexType name="RootType">/,
     )
   })
@@ -34,27 +42,54 @@ describe('elements', () => {
   test('two paths with the same type name are refused instead of silently sharing a type', () => {
     expect(() =>
       types({
-        aB: { type: 'object', properties: { c: { type: 'object', properties: {} } } },
-        a: { type: 'object', properties: { bC: { type: 'object', properties: {} } } },
+        aB: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { c: { type: 'object', additionalProperties: false, properties: {} } },
+        },
+        a: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { bC: { type: 'object', additionalProperties: false, properties: {} } },
+        },
       }),
     ).toThrow(/produced by both/)
   })
 })
 
 describe('formats', () => {
-  test('built-in formats', () => {
+  test('formats follow ajv-formats: a time zone for time and date-time, a scheme for uri', () => {
     const xsd = types({
       d: { type: 'string', format: 'date' },
       t: { type: 'string', format: 'time' },
       dt: { type: 'string', format: 'date-time' },
       u: { type: 'string', format: 'uri' },
-      other: { type: 'string', format: 'hostname' },
+      unknown: { type: 'string', format: 'my-format' },
     })
-    expect(xsd).toContain('name="d" type="xs:date"')
-    expect(xsd).toContain('name="t" type="xs:time"')
-    expect(xsd).toContain('name="dt" type="xs:dateTime"')
-    expect(xsd).toContain('name="u" type="xs:anyURI"')
-    expect(xsd).toContain('name="other" type="xs:string"')
+    expect(xsd).toContain(
+      '<xs:simpleType name="DType"><xs:restriction base="xs:date"><xs:pattern value="[0-9]{4}-[0-9]{2}-[0-9]{2}"/>',
+    )
+    expect(xsd).toContain('<xs:restriction base="xs:time"><xs:pattern value=".*(Z|[+\\-][0-9]{2}:[0-9]{2})"/>')
+    expect(xsd).toContain('<xs:restriction base="xs:dateTime">')
+    expect(xsd).toContain('<xs:restriction base="xs:anyURI"><xs:pattern value="[a-zA-Z][a-zA-Z0-9+\\-.]*:.*"/>')
+    // an unknown format is an annotation only
+    expect(xsd).toContain('name="unknown" type="xs:string"')
+  })
+
+  test('a format can be replaced by a plain built-in type', () => {
+    expect(types({ t: { type: 'string', format: 'time' } }, { formats: { time: 'xs:time' } })).toContain(
+      'name="t" type="xs:time"',
+    )
+  })
+
+  test("a format's pattern and the schema's pattern must both hold: nested restrictions", () => {
+    expect(types({ v: { type: 'string', format: 'uuid', pattern: '^0' } })).toContain(
+      '<xs:simpleType name="VType"><xs:restriction><xs:simpleType><xs:restriction base="xs:string"><xs:pattern value="([uU]',
+    )
+  })
+
+  test('a number format restricts numbers', () => {
+    expect(types({ n: { type: 'integer', format: 'int32' } })).toContain('name="n" type="xs:int"')
   })
 
   test('custom simple and complex types', () => {
@@ -98,13 +133,21 @@ describe('facets', () => {
     expect(restriction({ type: 'number', exclusiveMinimum: 0, multipleOf: 0.01 })).toContain(
       '<xs:minExclusive value="0"/><xs:fractionDigits value="2"/>',
     )
-    // a step of 5 has no XSD 1.0 facet
-    expect(types({ v: { type: 'integer', multipleOf: 5 } })).toContain('name="v" type="xs:integer"')
+    // a step of 5 is a pattern on the last digit; a step of 3 has no XSD 1.0 form
+    expect(restriction({ type: 'integer', multipleOf: 5 })).toBe(
+      '<xs:restriction base="xs:integer"><xs:pattern value="[+\\-]?([0-9]*[05]|0+)"/></xs:restriction>',
+    )
+    const issues: string[] = []
+    types({ v: { type: 'integer', multipleOf: 3 } }, { onUnsupported: (issue) => issues.push(issue.keyword) })
+    expect(issues).toEqual(['multipleOf'])
   })
 
   test('facets only where XSD allows them', () => {
-    expect(types({ v: { type: 'string', format: 'date', maxLength: 10 } })).toContain('name="v" type="xs:date"')
-    expect(restriction({ type: 'string', format: 'date', pattern: '^20.*$' })).toBe(
+    const plainDate = { formats: { date: 'xs:date' } }
+    expect(types({ v: { type: 'string', format: 'date', maxLength: 10 } }, plainDate)).toContain(
+      'name="v" type="xs:date"',
+    )
+    expect(types({ v: { type: 'string', format: 'date', pattern: '^20.*$' } }, plainDate)).toContain(
       '<xs:restriction base="xs:date"><xs:pattern value="20.*"/></xs:restriction>',
     )
   })
@@ -131,7 +174,7 @@ test('a whole document with a target namespace', () => {
   ).toBe(
     [
       '<?xml version="1.0" encoding="UTF-8"?>',
-      '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:x" xmlns="urn:x" elementFormDefault="qualified">',
+      '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:x" xmlns="urn:x" xmlns:tns="urn:x" elementFormDefault="qualified">',
       '  <xs:element name="doc" type="RootType"/>',
       '  <xs:complexType name="RootType">',
       '    <xs:sequence>',

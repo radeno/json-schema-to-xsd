@@ -1,15 +1,17 @@
 # json-schema-to-xsd
 
 Convert a JSON Schema into an XML Schema (XSD 1.0), so that the same document can be validated as JSON and as
-XML. Types, formats and restrictions become XSD types and facets; nothing that XSD can check is silently dropped.
+XML with the same result. Everything XSD 1.0 can express is translated; what it cannot is reported, never
+dropped silently.
 
-- One small runtime dependency ([regexpp](https://github.com/eslint-community/regexpp), to translate patterns), ESM, Node.js 24+
-- JSON Schema drafts 4, 6, 7, 2019-09 and 2020-12, plus OpenAPI 3.0 `nullable`
-- Output checked with libxml2 in the test suite: it compiles, accepts valid documents and rejects each
-  violated restriction; translated patterns accept exactly the values the JSON Schema pattern accepts
+- Tested against [ajv](https://ajv.js.org) (with ajv-formats): for each test document, the generated XSD and ajv
+  agree on valid or not
+- One small runtime dependency ([regexpp](https://github.com/eslint-community/regexpp), to translate patterns),
+  ESM, Node.js 24+
+- JSON Schema drafts 4, 6, 7, 2019-09 and 2020-12, plus OpenAPI 3.0 `nullable` and number formats
 
 ```sh
-npm install @radeno/json-schema-to-xsd
+npm install github:radeno/json-schema-to-xsd
 ```
 
 ## Usage
@@ -20,29 +22,39 @@ import { jsonSchemaToXsd } from '@radeno/json-schema-to-xsd'
 const xsd = jsonSchemaToXsd(
   {
     type: 'object',
+    additionalProperties: false,
     required: ['nights'],
     properties: {
       nights: { type: 'integer', minimum: 0, title: 'Number of nights' },
       arrival: { type: ['string', 'null'], format: 'date' },
     },
   },
-  { rootElement: 'booking', targetNamespace: 'urn:example:booking' },
+  {
+    rootElement: 'booking',
+    targetNamespace: 'urn:example:booking',
+    onUnsupported: (issue) => console.warn(issue.path.join('.'), issue.keyword, issue.message),
+  },
 )
 ```
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:example:booking" xmlns="urn:example:booking" elementFormDefault="qualified">
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:example:booking" xmlns="urn:example:booking" xmlns:tns="urn:example:booking" elementFormDefault="qualified">
   <xs:element name="booking" type="RootType"/>
   <xs:simpleType name="NightsType">
     <xs:restriction base="xs:integer">
       <xs:minInclusive value="0"/>
     </xs:restriction>
   </xs:simpleType>
+  <xs:simpleType name="ArrivalType">
+    <xs:restriction base="xs:date">
+      <xs:pattern value="[0-9]{4}-[0-9]{2}-[0-9]{2}"/>
+    </xs:restriction>
+  </xs:simpleType>
   <xs:complexType name="RootType">
     <xs:sequence>
       <xs:element name="nights" type="NightsType" minOccurs="1" maxOccurs="1"/>
-      <xs:element name="arrival" type="xs:date" minOccurs="0" maxOccurs="1" nillable="true"/>
+      <xs:element name="arrival" type="ArrivalType" minOccurs="0" maxOccurs="1" nillable="true"/>
     </xs:sequence>
   </xs:complexType>
 </xs:schema>
@@ -50,46 +62,82 @@ const xsd = jsonSchemaToXsd(
 
 ### Embedding into your own schema
 
-`toModel` normalises the JSON Schema into a tree of elements; `toXsdTypes` returns only the type definitions (on
-one line, the root type last), ready to be placed into an `xs:schema` of your own, for example one with a fixed
-envelope around the document.
+`toModel` normalises the JSON Schema into a tree of elements; `toXsdParts` returns the type definitions (on one
+line, the root type last) and the identity constraints that belong to the root element, ready to be placed into
+an `xs:schema` of your own, for example one with a fixed envelope around the document.
 
 ```ts
-import { toModel, toXsdTypes } from '@radeno/json-schema-to-xsd'
+import { toModel, toXsdParts } from '@radeno/json-schema-to-xsd'
 
 const model = toModel(schema, { elementName: (key) => key.charAt(0).toUpperCase() + key.slice(1) })
-const types = toXsdTypes(model, {
+const { types, rootConstraints } = toXsdParts(model, {
   rootTypeName: 'BodyType',
   formats: {
     email: 'EmailType', // a simple type of yours, derived from xs:string: facets still apply
     file: { type: 'AttachmentType' }, // a complex type of yours: no facets are added
+    time: 'xs:time', // the plain built-in type, without the time zone ajv requires
   },
 })
 ```
 
-The model is also what you would build other outputs from (stylesheets, sample data): every decision about a
-property (object or value, type, format, occurrence, nil, restrictions, choices with their titles) is made there
-once.
+The model is also what other outputs build on (stylesheets, sample data): every decision about a property
+(object, value, any content or recursive reference; types, format, occurrence, nil, restrictions, choices with
+their titles) is made there once.
+
+### Options
+
+| Option                                           | Meaning                                                                |
+| ------------------------------------------------ | ---------------------------------------------------------------------- |
+| `elementName`                                    | XML element name of a property (the property name by default)          |
+| `typeName`                                       | name of the type at a path (`PersonAddressType` by default)            |
+| `rootTypeName`, `rootElement`, `targetNamespace` | the root and the namespace (`toXsd`)                                   |
+| `formats`                                        | XSD types for formats, replacing the defaults per format               |
+| `documentation`                                  | write titles, descriptions and choice titles as `xs:annotation`        |
+| `arrayItemName`                                  | element of an item of an array of arrays (`item`)                      |
+| `namespacePrefix`                                | prefix of the target namespace for identity constraints when embedding |
+| `onUnsupported`                                  | called for each part of the schema XSD 1.0 cannot express              |
 
 ## Mapping
 
-| JSON Schema                                                  | XSD                                                                                            |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `object`                                                     | `xs:complexType` with an `xs:sequence` in property order                                       |
-| `string`, `number`, `integer`, `boolean`                     | `xs:string`, `xs:decimal`, `xs:integer`, `xs:boolean`                                          |
-| `format`: `date`, `time`, `date-time`, `uri`                 | `xs:date`, `xs:time`, `xs:dateTime`, `xs:anyURI`; others via the `formats` option              |
-| `array`                                                      | the item element with `maxOccurs="unbounded"`; `minItems`/`maxItems` → `minOccurs`/`maxOccurs` |
-| `required`                                                   | `minOccurs="1"`                                                                                |
-| `type: [T, "null"]`, `nullable: true`                        | `nillable="true"`                                                                              |
-| `enum`, `const`, `oneOf` of `const`s                         | `xs:enumeration` (on `xs:boolean`, which allows none: `xs:pattern` `true\|1`)                  |
-| `pattern`                                                    | `xs:pattern` without `^`/`$` (an XSD pattern always matches the whole value)                   |
-| `minLength`, `maxLength`                                     | `xs:minLength`, `xs:maxLength`                                                                 |
-| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum` | `xs:minInclusive`, `xs:maxInclusive`, `xs:minExclusive`, `xs:maxExclusive`                     |
-| `multipleOf` 0.1, 0.01, …                                    | `xs:fractionDigits`                                                                            |
-| `allOf`, `anyOf`, `oneOf`, `if`/`then`/`else`                | their properties join the sequence after the object's own                                      |
-| local `$ref` (`#/$defs/…`, `#/definitions/…`)                | resolved                                                                                       |
+| JSON Schema                                                  | XSD 1.0                                                                                      |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `object`                                                     | `xs:complexType` with an `xs:sequence` in property order                                     |
+| `string`, `number`, `integer`, `boolean`                     | `xs:string`, `xs:decimal`, `xs:integer`, `xs:boolean`                                        |
+| several types (`["string", "integer"]`)                      | `xs:union`, each member with the restrictions of its own type                                |
+| `type: [T, "null"]`, `nullable: true`, `null` in `enum`      | `nillable="true"`                                                                            |
+| `required`                                                   | `minOccurs="1"`                                                                              |
+| `array`                                                      | the item element repeated; `minItems`/`maxItems` → `minOccurs`/`maxOccurs`                   |
+| array of arrays                                              | an element per item holding the inner items (`<item>`)                                       |
+| `uniqueItems`                                                | `xs:unique` (items that are values, or objects of required values)                           |
+| `enum`, `const`, `oneOf` of `const`s                         | `xs:enumeration` (on `xs:boolean`, which allows none: `xs:pattern` `true\|1`)                |
+| `pattern`                                                    | `xs:pattern`, translated (see below)                                                         |
+| `minLength`, `maxLength`                                     | `xs:minLength`, `xs:maxLength`                                                               |
+| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum` | `xs:minInclusive`, `xs:maxInclusive`, `xs:minExclusive`, `xs:maxExclusive`                   |
+| `multipleOf` 0.1, 0.01, …                                    | `xs:fractionDigits`                                                                          |
+| `multipleOf` 2, 5, 10, 20, 50, 100, …                        | `xs:pattern` on the last digits                                                              |
+| `allOf`, `anyOf`, `oneOf`, `if`/`then`/`else`                | their properties join the sequence after the object's own                                    |
+| local `$ref`                                                 | one named type per referenced schema (`#/$defs/address` → `AddressType`), recursion included |
+| `true` / `{}`                                                | `xs:anyType`                                                                                 |
+| `false`                                                      | no element                                                                                   |
+| `object` without properties, not closed                      | `xs:anyType`                                                                                 |
 
-Facets are only added where XSD allows them: no length on a date, nothing on a complex type.
+Facets are only added where XSD allows them (no length on a date, nothing on a complex type), and the
+restrictions of a format and of the schema are nested so that both must hold.
+
+### Formats
+
+The same meaning as in ajv-formats:
+
+| Format                                                              | XSD                                                                      |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `date`                                                              | `xs:date`, four-digit year                                               |
+| `time`, `date-time`                                                 | `xs:time`, `xs:dateTime`, with a time zone (RFC 3339)                    |
+| `duration`                                                          | pattern (weeks included)                                                 |
+| `uri`, `iri`                                                        | `xs:anyURI` with a scheme; `uri-reference`, `iri-reference`: `xs:anyURI` |
+| `email`, `hostname`, `ipv4`, `ipv6`, `uuid`, `json-pointer`, `byte` | patterns                                                                 |
+| `int32`, `int64` (OpenAPI)                                          | `xs:int`, `xs:long`                                                      |
+
+Other formats are annotations, as in JSON Schema: plain `xs:string`.
 
 ### Patterns
 
@@ -99,7 +147,7 @@ whole value and has its own syntax. Patterns are parsed and translated so that b
 - `^`/`$` at the ends are dropped; a missing one becomes "any characters" (`[0-9]{4}` → `[\s\S]*[0-9]{4}[\s\S]*`)
 - `\d` and `\w` become `[0-9]` and `[A-Za-z0-9_]` (in XSD they cover all of Unicode)
 - non-capturing and named groups become plain groups, lazy quantifiers greedy (same whole-value matches)
-- escapes XSD does not know (`\/`, `\$`, `\u00e1`) become the literal characters
+- escapes XSD does not know (`\/`, `\$`, `á`) become the literal characters
 
 What XSD 1.0 cannot express throws a `PatternError` naming the property: lookahead and lookbehind, `\b`,
 backreferences, `^`/`$` inside the pattern, set operations (`v` flag) and Unicode properties other than
@@ -108,24 +156,47 @@ space, tab and line breaks.
 
 ## Limits
 
-XSD 1.0 cannot express everything JSON Schema can:
+### Reported through `onUnsupported`
 
-- **Conditional and alternative requirements** (`required` inside `if`/`then`, `oneOf`, `anyOf`) make the element
-  optional in the XSD; the JSON Schema validator still checks them.
-- Not translated: `uniqueItems`, `not`, `dependentRequired`, `dependentSchemas`, `contains`, `patternProperties`,
-  `propertyNames`, `additionalProperties` (the sequence is closed anyway), `multipleOf` other than powers of ten.
-- **Recursive** `$ref`s are refused with an error. **Remote** ones too: dereference the schema first, e.g. with
-  [json-schema-ref-parser](https://github.com/APIDevTools/json-schema-ref-parser).
+XSD 1.0 has no way to say these; the XSD then accepts more than the JSON Schema:
+
+- requirements inside `if`/`then`/`else`, and `oneOf`/`anyOf` alternatives of objects (their properties become
+  optional elements)
+- `dependentRequired`, `dependentSchemas`, `dependencies`, `not`, `minProperties`, `maxProperties`, `contains`
+- `additionalProperties` other than `false` on an object with properties, `patternProperties`, `propertyNames`
+  (the sequence is closed); declare `additionalProperties: false` for an exact match
+- items by position (`prefixItems`, `items` as an array)
+- `multipleOf` other than the steps above, `uniqueItems` of other items, objects in `enum`/`const`, format `regex`
+- `minItems` on an **optional** array (see below)
+
+### Inherent to XML
+
+- Text carries no JSON type: `"5"` and `5` look the same, so a value valid for one member of a union is accepted
+  whatever its JSON type.
+- A missing array and an empty one are both no element: `minItems` holds only for a required array.
+- Remote `$ref`s are not resolved: dereference the schema first, e.g. with
+  [json-schema-ref-parser](https://github.com/APIDevTools/json-schema-ref-parser). A recursive `$ref` needs the
+  referenced schema without keywords next to the `$ref`.
 - `allOf` parts add the properties the object does not have yet; two different definitions of the same property
   are not merged into one (the first wins).
-- Types are named after their path (`PersonAddressType`); two paths giving the same name are an error. Pass
-  `typeName` to name them differently.
+- Types are named after their path or their `$ref`; two that give the same name are an error. Pass `typeName` to
+  name them differently.
+
+### Small differences from ajv-formats
+
+`time` and `date-time` accept only `Z` and `±hh:mm` as time zone (ajv also `z`, `±hhmm`, `±hh`) and no leap second;
+`hostname` checks the length on the whole name; `uri` checks the scheme, not the whole RFC 3986 grammar.
+
+### libxml2
+
+libxml2 (`xmllint`) mishandles a repeated group inside a repeated group in a pattern (`(/(a|b)*)*` accepts `a/b`).
+The generated XSD is correct; the built-in formats avoid such patterns.
 
 ## Development
 
 ```sh
 npm install
-npm run check   # biome, tsc, vitest
+npm run check   # biome, tsc, vitest (ajv equivalence and libxml2 validation, no system tools needed)
 npm run build
 ```
 

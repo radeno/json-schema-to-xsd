@@ -68,7 +68,8 @@ describe('types', () => {
     expect(only({ type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', format: 'date' } })).toMatchObject({
       kind: 'value',
       format: 'date',
-      minOccurs: 1,
+      // optional: in XML a missing array and an empty one are both no element
+      minOccurs: 0,
       maxOccurs: 3,
     })
   })
@@ -117,13 +118,17 @@ describe('$ref', () => {
     expect(model.children[1]).toMatchObject({ kind: 'value', constraints: { maxLength: 5 } })
   })
 
-  test('recursion and remote references are refused', () => {
-    expect(() =>
-      toModel({
-        $defs: { node: { type: 'object', properties: { next: { $ref: '#/$defs/node' } } } },
-        $ref: '#/$defs/node',
-      }),
-    ).toThrow(/Recursive/)
+  test('a reference back to an ancestor becomes a ref node; remote references are refused', () => {
+    const tree = toModel({
+      $defs: { node: { type: 'object', properties: { name: { type: 'string' }, child: { $ref: '#/$defs/node' } } } },
+      type: 'object',
+      properties: { root: { $ref: '#/$defs/node' } },
+    })
+    expect(tree.children[0]).toMatchObject({
+      kind: 'object',
+      ref: '#/$defs/node',
+      children: [{ key: 'name' }, { key: 'child', kind: 'ref', ref: '#/$defs/node' }],
+    })
     expect(() => toModel({ type: 'object', properties: { x: { $ref: 'other.json' } } })).toThrow(/Only local/)
   })
 })
