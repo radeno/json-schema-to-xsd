@@ -17,8 +17,6 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      # the tests validate the generated XSD with xmllint
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck

@@ -1,14 +1,9 @@
-import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterAll, describe, expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { type JsonSchema, jsonSchemaToXsd } from '../src/index.ts'
+import { validateAll } from './support/xmllint.ts'
 
 // What an XML validator does with the generated XSD: it must compile, accept a valid document and reject each
-// violated restriction. Needs xmllint (libxml2); skipped when it is not installed.
-const hasXmllint = spawnSync('xmllint', ['--version']).status === 0
-
+// violated restriction. libxml2 as WebAssembly, so no system xmllint is needed.
 const schema: JsonSchema = {
   type: 'object',
   required: ['declaration', 'town', 'nights', 'amount', 'zip', 'date'],
@@ -23,52 +18,35 @@ const schema: JsonSchema = {
     languages: { type: 'array', items: { type: 'string', enum: ['sk', 'cz'] } },
   },
 }
+const xsd = jsonSchemaToXsd(schema, { rootElement: 'form', targetNamespace: 'urn:test' })
 
-describe.skipIf(!hasXmllint)('xmllint', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'json-schema-to-xsd-'))
-  afterAll(() => rmSync(dir, { recursive: true, force: true }))
-  const xsdPath = join(dir, 'schema.xsd')
-  writeFileSync(xsdPath, jsonSchemaToXsd(schema, { rootElement: 'form', targetNamespace: 'urn:test' }))
-
-  const validate = (fields: Record<string, string | string[] | null>): { valid: boolean; error: string } => {
-    const body = Object.entries(fields)
-      .flatMap(([name, value]) =>
-        value === null
-          ? [`<${name} xsi:nil="true"/>`]
-          : (Array.isArray(value) ? value : [value]).map((v) => `<${name}>${v}</${name}>`),
-      )
-      .join('')
-    const xmlPath = join(dir, 'doc.xml')
-    writeFileSync(
-      xmlPath,
-      `<form xmlns="urn:test" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${body}</form>`,
+const document = (fields: Record<string, string | readonly string[] | null>): string =>
+  `<form xmlns="urn:test" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${Object.entries(fields)
+    .flatMap(([name, value]) =>
+      value === null
+        ? [`<${name} xsi:nil="true"/>`]
+        : (typeof value === 'string' ? [value] : value).map((v) => `<${name}>${v}</${name}>`),
     )
-    const r = spawnSync('xmllint', ['--noout', '--schema', xsdPath, xmlPath], { encoding: 'utf8' })
-    return { valid: r.status === 0, error: r.stderr }
-  }
+    .join('')}</form>`
 
-  const valid = {
-    declaration: 'true',
-    town: 'Ružomberok',
-    nights: '152',
-    amount: '226.50',
-    zip: '03401',
-    date: '2026-05-01',
-    note: null,
-    languages: ['sk', 'cz'],
-  }
+const valid = {
+  declaration: 'true',
+  town: 'Ružomberok',
+  nights: '152',
+  amount: '226.50',
+  zip: '03401',
+  date: '2026-05-01',
+  note: null,
+  languages: ['sk', 'cz'],
+}
 
-  test('the XSD compiles', () => {
-    expect(() => execFileSync('xmllint', ['--noout', '--schema', xsdPath, xsdPath], { stdio: 'pipe' })).not.toThrow(
-      /failed to compile/,
-    )
+describe('xmllint', () => {
+  test('the XSD compiles and a valid document passes', async () => {
+    const [result] = await validateAll(xsd, [document(valid)])
+    expect(result).toEqual({ valid: true, errors: [] })
   })
 
-  test('a valid document passes', () => {
-    expect(validate(valid)).toEqual({ valid: true, error: expect.any(String) })
-  })
-
-  test.each([
+  const violations: readonly [string, string | readonly string[], string][] = [
     ['declaration', 'false', 'pattern'],
     ['town', 'Liptov', 'enumeration'],
     ['nights', '-1', 'minInclusive'],
@@ -77,9 +55,11 @@ describe.skipIf(!hasXmllint)('xmllint', () => {
     ['zip', '0340', 'minLength'],
     ['date', '1999-05-01', 'pattern'],
     ['languages', ['de'], 'enumeration'],
-  ] as const)('%s = %s is rejected by %s', (field, value, facet) => {
-    const result = validate({ ...valid, [field]: value })
-    expect(result.valid).toBe(false)
-    expect(result.error).toContain(`facet '${facet}'`)
+  ]
+
+  test.each(violations)('%s = %s is rejected by %s', async (field, value, facet) => {
+    const [result] = await validateAll(xsd, [document({ ...valid, [field]: value })])
+    expect(result?.valid).toBe(false)
+    expect(result?.errors.join('\n')).toContain(`facet '${facet}'`)
   })
 })

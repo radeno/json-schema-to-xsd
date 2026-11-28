@@ -1,4 +1,5 @@
 import { type Model, type ModelNode, type ModelOptions, type ObjectNode, toModel, type ValueNode } from './model.ts'
+import { PatternError, xsdPattern } from './pattern.ts'
 import type { JsonSchema } from './schema.ts'
 import { element, serialize, type XmlElement } from './xml.ts'
 
@@ -119,7 +120,7 @@ const definitions = (model: Model, options: XsdOptions): XmlElement[] => {
         complexType(childType, child.path, child.children)
         return elementOf(child, childType)
       }
-      const { type, facets } = valueType(child, formats)
+      const { type, facets } = withPath(child.path, () => valueType(child, formats))
       if (facets.length === 0) return elementOf(child, type)
       const childType = typeName(child.path)
       define(
@@ -215,12 +216,16 @@ const decimalPlaces = (multipleOf: number): number | undefined => {
   return Math.abs(10 ** -digits - multipleOf) < 1e-12 ? digits : undefined
 }
 
-/**
- * An XSD pattern always matches the whole value and has no anchors, so `^` and `$` would be taken literally.
- * Write JSON Schema patterns as `^…$` (validators of JSON Schema search for a match anywhere); this drops a
- * leading `^` and a trailing unescaped `$`.
- */
-export const xsdPattern = (pattern: string): string => {
-  const withoutStart = pattern.startsWith('^') ? pattern.slice(1) : pattern
-  return /(^|[^\\])(\\\\)*\$$/.test(withoutStart) ? withoutStart.slice(0, -1) : withoutStart
+/** Adds the property path to an error about one property. */
+const withPath = <T>(path: readonly string[], build: () => T): T => {
+  try {
+    return build()
+  } catch (error) {
+    if (error instanceof PatternError)
+      throw new PatternError(
+        error.pattern,
+        `${error.message.replace(/^pattern "[^"]*": /, '')} (property "${path.join('.')}")`,
+      )
+    throw error
+  }
 }

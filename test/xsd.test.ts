@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { type JsonSchema, jsonSchemaToXsd, toModel, toXsdTypes, type XsdOptions, xsdPattern } from '../src/index.ts'
+import { type JsonSchema, jsonSchemaToXsd, toModel, toXsdTypes, type XsdOptions } from '../src/index.ts'
 
 const types = (properties: Record<string, JsonSchema>, options: XsdOptions = {}, required: string[] = []): string =>
   toXsdTypes(toModel({ type: 'object', properties, required }), options)
@@ -119,19 +119,6 @@ describe('facets', () => {
     expect(restriction({ enum: ['a&b', 'c"d', 'e<f'] })).toContain(
       '<xs:enumeration value="a&amp;b"/><xs:enumeration value="c&quot;d"/><xs:enumeration value="e&lt;f"/>',
     )
-  })
-})
-
-describe('xsdPattern', () => {
-  test.each([
-    ['^[1-4]/[0-9]{4}$', '[1-4]/[0-9]{4}'],
-    ['[0-9]{4}', '[0-9]{4}'],
-    ['^\\^x$', '\\^x'],
-    ['^[0-9]+\\$$', '[0-9]+\\$'],
-    ['^[0-9]+\\$', '[0-9]+\\$'],
-    ['^[0-9]+\\\\$', '[0-9]+\\\\'],
-  ])('%s -> %s', (pattern, expected) => {
-    expect(xsdPattern(pattern)).toBe(expected)
   })
 })
 

@@ -3,10 +3,10 @@
 Convert a JSON Schema into an XML Schema (XSD 1.0), so that the same document can be validated as JSON and as
 XML. Types, formats and restrictions become XSD types and facets; nothing that XSD can check is silently dropped.
 
-- No runtime dependencies, ESM, Node.js 24+
+- One small runtime dependency ([regexpp](https://github.com/eslint-community/regexpp), to translate patterns), ESM, Node.js 24+
 - JSON Schema drafts 4, 6, 7, 2019-09 and 2020-12, plus OpenAPI 3.0 `nullable`
-- Output checked with `xmllint` in the test suite: it compiles, accepts valid documents and rejects each
-  violated restriction
+- Output checked with libxml2 in the test suite: it compiles, accepts valid documents and rejects each
+  violated restriction; translated patterns accept exactly the values the JSON Schema pattern accepts
 
 ```sh
 npm install @radeno/json-schema-to-xsd
@@ -91,10 +91,20 @@ once.
 
 Facets are only added where XSD allows them: no length on a date, nothing on a complex type.
 
-### Write patterns as `^…$`
+### Patterns
 
-JSON Schema validators search for a pattern anywhere in the value, XSD matches the whole value. Anchor patterns at
-both ends so that both mean the same; the anchors are removed for the XSD.
+JSON Schema patterns are ECMAScript regular expressions that match anywhere in the value; an XSD pattern matches the
+whole value and has its own syntax. Patterns are parsed and translated so that both accept the same values:
+
+- `^`/`$` at the ends are dropped; a missing one becomes "any characters" (`[0-9]{4}` → `[\s\S]*[0-9]{4}[\s\S]*`)
+- `\d` and `\w` become `[0-9]` and `[A-Za-z0-9_]` (in XSD they cover all of Unicode)
+- non-capturing and named groups become plain groups, lazy quantifiers greedy (same whole-value matches)
+- escapes XSD does not know (`\/`, `\$`, `\u00e1`) become the literal characters
+
+What XSD 1.0 cannot express throws a `PatternError` naming the property: lookahead and lookbehind, `\b`,
+backreferences, `^`/`$` inside the pattern, set operations (`v` flag) and Unicode properties other than
+general categories (`\p{Lu}` works, `\p{Script=Latin}` does not). `\s` stays `\s`, which in XSD is only
+space, tab and line breaks.
 
 ## Limits
 
@@ -104,7 +114,10 @@ XSD 1.0 cannot express everything JSON Schema can:
   optional in the XSD; the JSON Schema validator still checks them.
 - Not translated: `uniqueItems`, `not`, `dependentRequired`, `dependentSchemas`, `contains`, `patternProperties`,
   `propertyNames`, `additionalProperties` (the sequence is closed anyway), `multipleOf` other than powers of ten.
-- **Recursive** and **remote** `$ref`s are refused with an error.
+- **Recursive** `$ref`s are refused with an error. **Remote** ones too: dereference the schema first, e.g. with
+  [json-schema-ref-parser](https://github.com/APIDevTools/json-schema-ref-parser).
+- `allOf` parts add the properties the object does not have yet; two different definitions of the same property
+  are not merged into one (the first wins).
 - Types are named after their path (`PersonAddressType`); two paths giving the same name are an error. Pass
   `typeName` to name them differently.
 
@@ -112,7 +125,7 @@ XSD 1.0 cannot express everything JSON Schema can:
 
 ```sh
 npm install
-npm run check   # biome, tsc, vitest (the xmllint tests need libxml2's xmllint)
+npm run check   # biome, tsc, vitest
 npm run build
 ```
 

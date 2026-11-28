@@ -10,6 +10,7 @@ export {
   type ValueNode,
   type ValueType,
 } from './model.ts'
+export { PatternError, xsdPattern } from './pattern.ts'
 export type { JsonSchema, JsonSchemaTypeName, Scalar } from './schema.ts'
 export { element, escapeAttribute, serialize, type XmlElement } from './xml.ts'
 export {
@@ -19,5 +20,4 @@ export {
   type XsdDocumentOptions,
   type XsdFormat,
   type XsdOptions,
-  xsdPattern,
 } from './xsd.ts'
