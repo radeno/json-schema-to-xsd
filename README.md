@@ -159,15 +159,15 @@ space, tab and line breaks.
 
 `version: '1.1'` keeps everything above and adds, for what XSD 1.0 has no form for:
 
-| JSON Schema                                                                    | XSD 1.1                                                     |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------- |
-| `if`/`then`/`else`, `allOf`, `anyOf`, `oneOf`, `not` (objects and values)        | `xs:assert` on the object (or on the parent, for a value)   |
-| `dependentRequired`, `dependentSchemas`, `dependencies`                          | `xs:assert`                                                 |
-| `minProperties`, `maxProperties`, `propertyNames`                              | `xs:assert` on the child elements                           |
-| `additionalProperties` not `false`, `patternProperties`                          | `xs:openContent` (interleave, lax) and an `xs:assert`       |
-| `contains`, `minContains`, `maxContains`, `prefixItems`, `items` as an array     | `xs:assert` on the item elements                            |
-| `uniqueItems` of any items                                                     | `xs:assert` with `deep-equal`                               |
-| `multipleOf` of any step                                                       | `xs:assert` with `mod`                                      |
+| JSON Schema                                                                  | XSD 1.1                                                   |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `if`/`then`/`else`, `allOf`, `anyOf`, `oneOf`, `not` (objects and values)    | `xs:assert` on the object (or on the parent, for a value) |
+| `dependentRequired`, `dependentSchemas`, `dependencies`                      | `xs:assert`                                               |
+| `minProperties`, `maxProperties`, `propertyNames`                            | `xs:assert` on the child elements                         |
+| `additionalProperties` not `false`, `patternProperties`                      | `xs:openContent` (interleave, lax) and an `xs:assert`     |
+| `contains`, `minContains`, `maxContains`, `prefixItems`, `items` as an array | `xs:assert` on the item elements                          |
+| `uniqueItems` of any items                                                   | `xs:assert` with `deep-equal`                             |
+| `multipleOf` of any step                                                     | `xs:assert` with `mod`                                    |
 
 The schema declares `vc:minVersion="1.1"`. Assertions are XPath 2.0, evaluated with
 `xpathDefaultNamespace="##targetNamespace"`. Text has no JSON type, so a type in a condition is what the text can be
