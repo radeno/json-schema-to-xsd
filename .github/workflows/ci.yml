@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  # Xerces-J with XSD 1.1, to validate the XSD 1.1 output (the tests skip it when XERCES_HOME is not set)
+  XERCES_VERSION: 2.12.2
+  XERCES_SHA512: 3b5dc91018867a66833039957ca7d869c40a9f8a5fcdf977916c23394f0acad9ea02ffcbbfe610c3b7d882b1f3e2312e87b9e355734e501f086790103100bf27
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -17,6 +22,24 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        id: xerces
+        with:
+          path: ~/xerces
+          key: xerces-${{ env.XERCES_VERSION }}-${{ env.XERCES_SHA512 }}
+      - name: Download Xerces-J (XSD 1.1)
+        if: steps.xerces.outputs.cache-hit != 'true'
+        run: |
+          archive=Xerces-J-bin.${XERCES_VERSION}-xml-schema-1.1.tar.gz
+          curl -sSfL -o "$RUNNER_TEMP/$archive" "https://archive.apache.org/dist/xerces/j/binaries/$archive"
+          echo "$XERCES_SHA512  $RUNNER_TEMP/$archive" | sha512sum -c -
+          mkdir -p ~/xerces
+          tar -xzf "$RUNNER_TEMP/$archive" -C ~/xerces --strip-components=1
+      - run: echo "XERCES_HOME=$HOME/xerces" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck

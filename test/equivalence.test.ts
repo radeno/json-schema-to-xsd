@@ -3,10 +3,12 @@ import addFormats from 'ajv-formats'
 import { describe, expect, test } from 'vitest'
 import { type JsonSchema, toModel, toXsd } from '../src/index.ts'
 import { toXml } from './support/instance.ts'
+import { xerces } from './support/xerces.ts'
 import { validateAll } from './support/xmllint.ts'
 
 // The promise of the package: for the same document, the generated XSD and a JSON Schema validator (ajv, with
-// ajv-formats) agree on valid or not. Each case lists documents on both sides of every restriction.
+// ajv-formats) agree on valid or not. Each case lists documents on both sides of every restriction. With
+// XERCES_HOME set, the XSD 1.1 output is checked as well: the same verdicts with Xerces.
 const ajv = new Ajv2020({ strict: false, allErrors: true })
 addFormats.default(ajv)
 
@@ -24,6 +26,20 @@ const expectSameVerdicts = async (schema: JsonSchema, documents: readonly unknow
     return json === xml ? [] : [{ document: JSON.stringify(document), ajv: json, xsd: xml, errors: results[i]?.errors }]
   })
   expect(mismatches).toEqual([])
+  if (xerces === undefined) return
+  const xsd11 = toXsd(model, { rootElement: 'root', targetNamespace: 'urn:test', version: '1.1' })
+  const results11 = await xerces(
+    xsd11,
+    documents.map((document) => toXml(model, document, { others: true })),
+  )
+  const mismatches11 = documents.flatMap((document, i) => {
+    const json = validate(document) === true
+    const xml = results11[i]?.valid === true
+    return json === xml
+      ? []
+      : [{ document: JSON.stringify(document), ajv: json, xsd11: xml, errors: results11[i]?.errors }]
+  })
+  expect(mismatches11).toEqual([])
 }
 
 const closed = { type: 'object', additionalProperties: false } as const

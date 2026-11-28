@@ -10,55 +10,77 @@ import {
 
 const closed = { type: 'object', additionalProperties: false } as const
 
-const issues = (schema: JsonSchema): string[] => {
+const issues = (schema: JsonSchema, version: '1.0' | '1.1' = '1.0'): string[] => {
   const found: UnsupportedKeyword[] = []
-  toXsdTypes(toModel(schema), { onUnsupported: (issue) => found.push(issue) })
+  toXsdTypes(toModel(schema), { version, onUnsupported: (issue) => found.push(issue) })
   return found.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.keyword}`)
 }
 
+const CASES = [
+  [
+    {
+      ...closed,
+      properties: { a: { type: 'string' } },
+      if: { properties: { a: { const: 'x' } } },
+      then: { required: ['a'] },
+    },
+    ['(root): then'],
+  ],
+  [
+    { ...closed, properties: { a: { type: 'string' }, b: { type: 'string' } }, dependentRequired: { a: ['b'] } },
+    ['(root): dependentRequired'],
+  ],
+  [{ ...closed, properties: {}, minProperties: 1 }, ['(root): minProperties']],
+  [{ type: 'object', properties: { a: { type: 'string' } } }, ['(root): additionalProperties']],
+  [{ ...closed, properties: { list: { type: 'array', prefixItems: [{ type: 'string' }] } } }, ['list: prefixItems']],
+  [
+    { ...closed, properties: { list: { type: 'array', items: { type: 'string' }, contains: { const: 'a' } } } },
+    ['list: contains'],
+  ],
+  [{ ...closed, properties: { list: { type: 'array', items: { type: 'string' }, minItems: 1 } } }, ['list: minItems']],
+  [{ ...closed, properties: { n: { type: 'integer', multipleOf: 3 } } }, ['n: multipleOf']],
+  [{ ...closed, properties: { n: { type: 'string', not: { const: 'x' } } } }, ['n: not']],
+  [
+    {
+      ...closed,
+      properties: {
+        list: { type: 'array', uniqueItems: true, items: { ...closed, properties: { a: { type: 'string' } } } },
+      },
+    },
+    ['list: uniqueItems'],
+  ],
+] as [JsonSchema, string[]][]
+
 describe('what XSD 1.0 cannot express is reported, not dropped silently', () => {
-  test.each([
-    [
-      {
-        ...closed,
-        properties: { a: { type: 'string' } },
-        if: { properties: { a: { const: 'x' } } },
-        then: { required: ['a'] },
-      },
-      ['(root): then'],
-    ],
-    [
-      { ...closed, properties: { a: { type: 'string' }, b: { type: 'string' } }, dependentRequired: { a: ['b'] } },
-      ['(root): dependentRequired'],
-    ],
-    [{ ...closed, properties: {}, minProperties: 1 }, ['(root): minProperties']],
-    [{ type: 'object', properties: { a: { type: 'string' } } }, ['(root): additionalProperties']],
-    [{ ...closed, properties: { list: { type: 'array', prefixItems: [{ type: 'string' }] } } }, ['list: prefixItems']],
-    [
-      { ...closed, properties: { list: { type: 'array', items: { type: 'string' }, contains: { const: 'a' } } } },
-      ['list: contains'],
-    ],
-    [
-      { ...closed, properties: { list: { type: 'array', items: { type: 'string' }, minItems: 1 } } },
-      ['list: minItems'],
-    ],
-    [{ ...closed, properties: { n: { type: 'integer', multipleOf: 3 } } }, ['n: multipleOf']],
-    [{ ...closed, properties: { n: { type: 'string', not: { const: 'x' } } } }, ['n: not']],
-    [
-      {
-        ...closed,
-        properties: {
-          list: { type: 'array', uniqueItems: true, items: { ...closed, properties: { a: { type: 'string' } } } },
-        },
-      },
-      ['list: uniqueItems'],
-    ],
-  ] as [JsonSchema, string[]][])('%j', (schema, expected) => {
+  test.each(CASES)('%j', (schema, expected) => {
     expect(issues(schema)).toEqual(expected)
   })
 
   test('a closed object without conditions has nothing to report', () => {
     expect(issues({ ...closed, required: ['a'], properties: { a: { type: 'string', minLength: 1 } } })).toEqual([])
+  })
+})
+
+describe('XSD 1.1 checks it, except what XML cannot tell apart', () => {
+  test.each(CASES)('%j', (schema, expected) => {
+    expect(issues(schema, '1.1')).toEqual(expected.filter((issue) => issue === 'list: minItems'))
+  })
+
+  test('assertions and open content', () => {
+    const xsd = toXsdTypes(
+      toModel({
+        type: 'object',
+        properties: { a: { type: 'string' }, b: { type: 'string' } },
+        dependentRequired: { a: ['b'] },
+      }),
+      { version: '1.1' },
+    )
+    expect(xsd).toBe(
+      '<xs:complexType name="RootType"><xs:openContent mode="interleave"><xs:any processContents="lax"/></xs:openContent>' +
+        '<xs:sequence><xs:element name="a" type="xs:string" minOccurs="0" maxOccurs="1"/>' +
+        '<xs:element name="b" type="xs:string" minOccurs="0" maxOccurs="1"/></xs:sequence>' +
+        '<xs:assert test="(empty(a)) or (exists(b))" xpathDefaultNamespace="##targetNamespace"/></xs:complexType>',
+    )
   })
 })
 

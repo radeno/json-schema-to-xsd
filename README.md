@@ -1,11 +1,11 @@
 # json-schema-to-xsd
 
-Convert a JSON Schema into an XML Schema (XSD 1.0), so that the same document can be validated as JSON and as
-XML with the same result. Everything XSD 1.0 can express is translated; what it cannot is reported, never
-dropped silently.
+Convert a JSON Schema into an XML Schema, so that the same document can be validated as JSON and as XML with
+the same result. Everything XSD 1.0 can express is translated; what it cannot is reported, never dropped
+silently. With `version: '1.1'`, assertions and open content cover nearly all the rest (see [XSD 1.1](#xsd-11)).
 
 - Tested against [ajv](https://ajv.js.org) (with ajv-formats): for each test document, the generated XSD and ajv
-  agree on valid or not
+  agree on valid or not (XSD 1.0 with libxml2, XSD 1.1 with Xerces-J)
 - One small runtime dependency ([regexpp](https://github.com/eslint-community/regexpp), to translate patterns),
   ESM, Node.js 24+
 - JSON Schema drafts 4, 6, 7, 2019-09 and 2020-12, plus OpenAPI 3.0 `nullable` and number formats
@@ -95,7 +95,8 @@ their titles) is made there once.
 | `documentation`                                  | write titles, descriptions and choice titles as `xs:annotation`        |
 | `arrayItemName`                                  | element of an item of an array of arrays (`item`)                      |
 | `namespacePrefix`                                | prefix of the target namespace for identity constraints when embedding |
-| `onUnsupported`                                  | called for each part of the schema XSD 1.0 cannot express              |
+| `onUnsupported`                                  | called for each part of the schema the XSD cannot express              |
+| `version`                                        | `'1.0'` (default) or `'1.1'`                                           |
 
 ## Mapping
 
@@ -154,6 +155,31 @@ backreferences, `^`/`$` inside the pattern, set operations (`v` flag) and Unicod
 general categories (`\p{Lu}` works, `\p{Script=Latin}` does not). `\s` stays `\s`, which in XSD is only
 space, tab and line breaks.
 
+## XSD 1.1
+
+`version: '1.1'` keeps everything above and adds, for what XSD 1.0 has no form for:
+
+| JSON Schema                                                                    | XSD 1.1                                                     |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| `if`/`then`/`else`, `allOf`, `anyOf`, `oneOf`, `not` (objects and values)        | `xs:assert` on the object (or on the parent, for a value)   |
+| `dependentRequired`, `dependentSchemas`, `dependencies`                          | `xs:assert`                                                 |
+| `minProperties`, `maxProperties`, `propertyNames`                              | `xs:assert` on the child elements                           |
+| `additionalProperties` not `false`, `patternProperties`                          | `xs:openContent` (interleave, lax) and an `xs:assert`       |
+| `contains`, `minContains`, `maxContains`, `prefixItems`, `items` as an array     | `xs:assert` on the item elements                            |
+| `uniqueItems` of any items                                                     | `xs:assert` with `deep-equal`                               |
+| `multipleOf` of any step                                                       | `xs:assert` with `mod`                                      |
+
+The schema declares `vc:minVersion="1.1"`. Assertions are XPath 2.0, evaluated with
+`xpathDefaultNamespace="##targetNamespace"`. Text has no JSON type, so a type in a condition is what the text can be
+read as (`castable as xs:decimal` for a number), and each keyword applies to its own type as in JSON Schema.
+
+Few validators support XSD 1.1: [Xerces-J](https://xerces.apache.org/xerces2-j/) (the xml-schema-1.1 build) and
+Saxon-EE do; libxml2 (`xmllint`, PHP, Python lxml) and .NET do not. Use 1.0 when the XSD is for a system you do not
+control.
+
+What stays reported in 1.1: `minItems` on an optional array, objects in `enum`/`const`, format `regex`, and formats
+inside conditions (`if: { properties: { a: { format: 'email' } } }`).
+
 ## Limits
 
 ### Reported through `onUnsupported`
@@ -199,6 +225,10 @@ npm install
 npm run check   # biome, tsc, vitest (ajv equivalence and libxml2 validation, no system tools needed)
 npm run build
 ```
+
+The XSD 1.1 tests run when `XERCES_HOME` points at an unpacked
+[Xerces-J 2.12.2 xml-schema-1.1](https://archive.apache.org/dist/xerces/j/binaries/) (and Java is installed), as in CI;
+otherwise they are skipped.
 
 ## License
 
