@@ -8,8 +8,8 @@ silently. With `version: '1.1'`, assertions and open content cover nearly all th
   agree on valid or not (XSD 1.0 with libxml2, XSD 1.1 with Xerces-J)
 - One small runtime dependency ([regexpp](https://github.com/eslint-community/regexpp), to translate patterns),
   ESM, Node.js 24+
-- JSON Schema drafts 4, 6, 7, 2019-09 and 2020-12, each read by its own rules (`$schema`), plus OpenAPI 3.0
-  `nullable` and number formats
+- JSON Schema drafts 4, 6, 7, 2019-09, 2020-12 and the stable release v1/2026 (as of November 2026), each read by
+  its own rules (`$schema`), plus OpenAPI 3.0 `nullable` and number formats
 
 ```sh
 npm install github:radeno/json-schema-to-xsd
@@ -104,21 +104,40 @@ their titles) is made there once.
 
 The drafts differ: a keyword of a later draft means nothing to a validator of an earlier one, and 2020-12 replaced
 `items` as an array (a tuple) with `prefixItems`. The schema is read as the draft its `$schema` names, or the
-`draft` option (`'draft-04'`, `'draft-06'`, `'draft-07'`, `'2019-09'`, `'2020-12'`):
+`draft` option (`'draft-04'`, `'draft-06'`, `'draft-07'`, `'2019-09'`, `'2020-12'`, `'v1/2026'`):
 
-| Keyword                                                                            | Read in                                        |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `dependentRequired`, `dependentSchemas`, `minContains`, `maxContains`              | 2019-09 and later; ignored before              |
-| `prefixItems`                                                                      | 2020-12; ignored before                        |
-| `items` as an array, `additionalItems`                                             | up to 2019-09; in 2020-12 an error, or ignored |
-| `exclusiveMinimum`/`exclusiveMaximum` as booleans (on `minimum`/`maximum`)         | draft 4 (and OpenAPI 3.0)                      |
-| `dependencies`                                                                     | all drafts                                     |
-| `const`, `contains`, `propertyNames`, `if`/`then`/`else` (added in drafts 6 and 7) | all drafts, as in ajv                          |
+| Keyword                                                                            | Read in                                          |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `dependentRequired`, `dependentSchemas`, `minContains`, `maxContains`              | 2019-09 and later; ignored before                |
+| `prefixItems`                                                                      | 2020-12 and later; ignored before                |
+| `items` as an array, `additionalItems`                                             | up to 2019-09; from 2020-12 an error, or ignored |
+| `exclusiveMinimum`/`exclusiveMaximum` as booleans (on `minimum`/`maximum`)         | draft 4 (and OpenAPI 3.0)                        |
+| `dependencies`                                                                     | all drafts                                       |
+| `const`, `contains`, `propertyNames`, `if`/`then`/`else` (added in drafts 6 and 7) | all drafts, as in ajv                            |
 
 A keyword ignored because of the draft is reported through `onUnsupported` (and in `model.issues`): it is most
 likely a mistake in the schema. Without `$schema` and `draft`, the keywords of all drafts apply together; they do
 not conflict. Draft 3 (`required: true` on a property) is refused. Keywords next to `$ref` apply in every draft,
 as in ajv (the specification of drafts 4 to 7 ignores them).
+
+### v1/2026
+
+JSON Schema v1/2026 (`$schema: "https://json-schema.org/v1/2026"`, or `https://json-schema.org/v1` for the latest v1
+release) is the first stable release: schemas written for it stay valid in later v1 releases. It is supported as of
+2026-11-28, against the specification in development
+([json-schema-spec](https://github.com/json-schema-org/json-schema-spec) at commit `6c537d3`, 2026-11-19), which may
+still change before it is published:
+
+- arrays as in 2020-12: `prefixItems` for positions, `items` (one schema) for the rest; `items` as an array is an
+  error
+- the keywords are those of 2020-12; a v1 validator refuses a schema with any other keyword, so each is reported
+  (`definitions`, `dependencies`, `nullable`, a keyword of your own), except annotations whose name starts with
+  `x-`
+- `minContains`/`maxContains` now belong to `contains`: the same result
+- `propertyDependencies` is a proposal, not part of v1/2026: it is reported and ignored (use `if`/`then`)
+
+ajv does not support v1/2026 yet; the tests compare with ajv for 2020-12, which gives the same verdicts for these
+keywords.
 
 ## Mapping
 
@@ -222,6 +241,7 @@ In any XSD version, and ignored:
 - `unevaluatedProperties`, `unevaluatedItems` (they depend on what the other keywords evaluated); declare
   `additionalProperties` or `items` instead
 - `$dynamicRef`, `$recursiveRef`
+- `propertyDependencies` (a proposal for a later v1 release)
 - keywords that are not of the schema's draft (see [JSON Schema versions](#json-schema-versions))
 
 ### Inherent to XML

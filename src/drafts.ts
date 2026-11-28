@@ -1,7 +1,7 @@
 import type { JsonSchema, JsonSchemaOrBoolean } from './schema.ts'
 
 /** A JSON Schema version. */
-export type Draft = 'draft-04' | 'draft-06' | 'draft-07' | '2019-09' | '2020-12'
+export type Draft = 'draft-04' | 'draft-06' | 'draft-07' | '2019-09' | '2020-12' | 'v1/2026'
 
 /** A part of the schema the XSD does not express, or that its draft ignores. */
 export interface UnsupportedKeyword {
@@ -11,11 +11,15 @@ export interface UnsupportedKeyword {
   readonly message: string
 }
 
-const ORDER: readonly Draft[] = ['draft-04', 'draft-06', 'draft-07', '2019-09', '2020-12']
+const ORDER: readonly Draft[] = ['draft-04', 'draft-06', 'draft-07', '2019-09', '2020-12', 'v1/2026']
 
-/** The draft a `$schema` URI names; undefined for none or another meta-schema (OpenAPI, a custom one). */
+/**
+ * The draft a `$schema` URI names; undefined for none or another meta-schema (OpenAPI, a custom one). The stable
+ * release v1/2026 is named `https://json-schema.org/v1/2026`, the latest v1 release `https://json-schema.org/v1`.
+ */
 export const draftOf = (uri: unknown): Draft | undefined => {
   if (typeof uri !== 'string') return undefined
+  if (/^https:\/\/json-schema\.org\/v1(\/2026)?\/?$/.test(uri)) return 'v1/2026'
   const match = /^https?:\/\/json-schema\.org\/(?:(draft-0[3467])\/schema|draft\/(2019-09|2020-12)\/schema)#?$/.exec(
     uri,
   )
@@ -43,7 +47,20 @@ const UNSUPPORTED: Readonly<Record<string, string>> = {
   unevaluatedItems: 'depends on what the other keywords evaluated; declare items instead',
   $dynamicRef: 'dynamic references are not resolved; use $ref',
   $recursiveRef: 'dynamic references are not resolved; use $ref',
+  propertyDependencies: 'a proposal, not yet part of the specification; use if/then',
 }
+
+/** The keywords of v1/2026 (its meta-schema); a v1 validator refuses a schema with any other, except `x-` ones. */
+const V1_KEYWORDS: ReadonlySet<string> = new Set([
+  ...['$schema', '$id', '$ref', '$anchor', '$dynamicRef', '$dynamicAnchor', '$vocabulary', '$comment', '$defs'],
+  ...['allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else', 'dependentSchemas', 'propertyDependencies'],
+  ...['prefixItems', 'items', 'contains', 'minContains', 'maxContains', 'unevaluatedItems', 'unevaluatedProperties'],
+  ...['properties', 'patternProperties', 'additionalProperties', 'propertyNames', 'dependentRequired', 'required'],
+  ...['type', 'const', 'enum', 'multipleOf', 'maximum', 'exclusiveMaximum', 'minimum', 'exclusiveMinimum'],
+  ...['maxLength', 'minLength', 'pattern', 'maxItems', 'minItems', 'uniqueItems', 'maxProperties', 'minProperties'],
+  ...['format', 'contentEncoding', 'contentMediaType', 'contentSchema'],
+  ...['title', 'description', 'default', 'deprecated', 'readOnly', 'writeOnly', 'examples'],
+])
 
 const SCHEMA_MAPS = ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas'] as const
 const SCHEMAS = [
@@ -72,6 +89,10 @@ export const forDraft = (
     if (typeof node !== 'object' || node === null) return node
     const out: Record<string, unknown> = {}
     for (const [keyword, value] of Object.entries(node)) {
+      if (draft === 'v1/2026' && !V1_KEYWORDS.has(keyword) && !keyword.startsWith('x-')) {
+        // still read (nullable, definitions, dependencies), but the schema is not valid v1
+        report({ path, keyword, message: 'not a keyword of v1/2026, whose validators refuse the schema (x- is free)' })
+      }
       const since = SINCE[keyword]
       if (since !== undefined && ORDER.indexOf(since) > index) {
         report({ path, keyword, message: `not a keyword of ${draft}: ignored, as validators of that draft do` })
@@ -81,11 +102,15 @@ export const forDraft = (
         report({ path, keyword, message: `not supported (${UNSUPPORTED[keyword]}); ignored` })
         continue
       }
-      if (draft === '2020-12' && keyword === 'items' && Array.isArray(value)) {
-        throw new Error(`${path.join('.') || '(root)'}: items as an array is not 2020-12; use prefixItems`)
+      // 2020-12 and later: prefixItems and items replace items as an array and additionalItems
+      const since2020 = index >= ORDER.indexOf('2020-12') && draft !== undefined
+      if (since2020 && keyword === 'items' && Array.isArray(value)) {
+        throw new Error(`${path.join('.') || '(root)'}: items as an array is not ${draft}; use prefixItems`)
       }
-      if (draft === '2020-12' && keyword === 'additionalItems') {
-        report({ path, keyword, message: 'not a keyword of 2020-12 (items after prefixItems): ignored' })
+      if (since2020 && keyword === 'additionalItems') {
+        if (draft === '2020-12') {
+          report({ path, keyword, message: 'not a keyword of 2020-12 (items after prefixItems): ignored' })
+        }
         continue
       }
       out[keyword] = value

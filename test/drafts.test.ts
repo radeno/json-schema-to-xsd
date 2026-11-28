@@ -13,6 +13,8 @@ describe('the draft a schema declares', () => {
     ['http://json-schema.org/draft-07/schema', 'draft-07'],
     ['https://json-schema.org/draft/2019-09/schema', '2019-09'],
     ['https://json-schema.org/draft/2020-12/schema', '2020-12'],
+    ['https://json-schema.org/v1/2026', 'v1/2026'],
+    ['https://json-schema.org/v1', 'v1/2026'],
     ['https://spec.openapis.org/oas/3.1/dialect/base', undefined],
     [undefined, undefined],
   ])('%s', (uri, draft) => {
@@ -131,6 +133,46 @@ describe('XSD and the validator of each draft agree', () => {
         dependentRequired: { a: ['b'] },
       },
       [{ a: '1', b: '2' }, { list: [1] }, { a: '1' }],
+      { only: '1.1' },
+    )
+  })
+})
+
+describe('v1/2026 (the stable release in development, spec as of 2026-11-19)', () => {
+  const $schema = 'https://json-schema.org/v1/2026'
+
+  test('keywords outside v1 are reported (v1 validators refuse the schema); x- keywords are free', () => {
+    expect(
+      issues({
+        $schema,
+        ...closed,
+        'x-ui': { widget: 'select' },
+        definitions: {},
+        properties: { a: { type: 'string', nullable: true }, l: { type: 'array', additionalItems: false } },
+      }),
+    ).toEqual(['(root): definitions', 'a: nullable', 'l: additionalItems'])
+  })
+
+  test('items as an array is an error; propertyDependencies (a proposal) is reported', () => {
+    expect(() => toModel({ $schema, properties: { l: { items: [{ type: 'string' }] } } })).toThrow(/prefixItems/)
+    expect(issues({ $schema, propertyDependencies: { kind: { a: { required: ['x'] } } } })).toEqual([
+      '(root): propertyDependencies',
+    ])
+  })
+
+  test('the same verdicts as 2020-12', async () => {
+    await expectSameVerdicts(
+      {
+        $schema,
+        ...closed,
+        required: ['name'],
+        properties: {
+          name: { type: 'string', minLength: 1 },
+          pair: { type: 'array', prefixItems: [{ type: 'string' }, { type: 'integer' }], items: false },
+        },
+        dependentRequired: { pair: ['name'] },
+      },
+      [{ name: 'a' }, { name: '' }, { name: 'a', pair: ['x', 1] }, { name: 'a', pair: ['x', 'y'] }, {}],
       { only: '1.1' },
     )
   })

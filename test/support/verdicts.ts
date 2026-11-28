@@ -12,7 +12,7 @@ import { validateAll } from './xmllint.ts'
 
 type Validator = { compile: (schema: JsonSchema) => (data: unknown) => unknown }
 
-/** ajv for the draft the schema declares (2020-12 without one), with ajv-formats. */
+/** ajv for the draft the schema declares (2020-12 without one, and for v1/2026, which ajv does not know yet). */
 const ajvFor = (draft: Draft | undefined): Validator => {
   const options = { strict: false, allErrors: true }
   const ajv =
@@ -40,7 +40,9 @@ export const expectSameVerdicts = async (
   { only }: { only?: '1.1' } = {},
 ): Promise<void> => {
   const model = toModel(schema)
-  const validate = ajvFor(draftOf(schema.$schema)).compile(schema)
+  const draft = draftOf(schema.$schema)
+  const { $schema: _, ...withoutSchema } = schema
+  const validate = ajvFor(draft).compile(draft === 'v1/2026' ? withoutSchema : schema)
   const verdicts = documents.map((document) => validate(document) === true)
   const compare = (results: readonly { valid: boolean; errors: string[] }[], version: string) =>
     documents.flatMap((document, i) =>
