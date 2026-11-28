@@ -15,6 +15,8 @@ silently. With `version: '1.1'`, assertions and open content cover nearly all th
 npm install github:radeno/json-schema-to-xsd
 ```
 
+Installing from GitHub builds `dist` (the `prepare` script), with npm and yarn alike.
+
 ## Usage
 
 ```ts
