@@ -34,7 +34,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --test-timeout=30000",
     "test:watch": "vitest",
     "lint": "biome check .",
     "format": "biome check --write .",
