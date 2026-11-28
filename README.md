@@ -73,21 +73,21 @@ once.
 
 ## Mapping
 
-| JSON Schema | XSD |
-| --- | --- |
-| `object` | `xs:complexType` with an `xs:sequence` in property order |
-| `string`, `number`, `integer`, `boolean` | `xs:string`, `xs:decimal`, `xs:integer`, `xs:boolean` |
-| `format`: `date`, `time`, `date-time`, `uri` | `xs:date`, `xs:time`, `xs:dateTime`, `xs:anyURI`; others via the `formats` option |
-| `array` | the item element with `maxOccurs="unbounded"`; `minItems`/`maxItems` → `minOccurs`/`maxOccurs` |
-| `required` | `minOccurs="1"` |
-| `type: [T, "null"]`, `nullable: true` | `nillable="true"` |
-| `enum`, `const`, `oneOf` of `const`s | `xs:enumeration` (on `xs:boolean`, which allows none: `xs:pattern` `true\|1`) |
-| `pattern` | `xs:pattern` without `^`/`$` (an XSD pattern always matches the whole value) |
-| `minLength`, `maxLength` | `xs:minLength`, `xs:maxLength` |
-| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum` | `xs:minInclusive`, `xs:maxInclusive`, `xs:minExclusive`, `xs:maxExclusive` |
-| `multipleOf` 0.1, 0.01, … | `xs:fractionDigits` |
-| `allOf`, `anyOf`, `oneOf`, `if`/`then`/`else` | their properties join the sequence after the object's own |
-| local `$ref` (`#/$defs/…`, `#/definitions/…`) | resolved |
+| JSON Schema                                                  | XSD                                                                                            |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `object`                                                     | `xs:complexType` with an `xs:sequence` in property order                                       |
+| `string`, `number`, `integer`, `boolean`                     | `xs:string`, `xs:decimal`, `xs:integer`, `xs:boolean`                                          |
+| `format`: `date`, `time`, `date-time`, `uri`                 | `xs:date`, `xs:time`, `xs:dateTime`, `xs:anyURI`; others via the `formats` option              |
+| `array`                                                      | the item element with `maxOccurs="unbounded"`; `minItems`/`maxItems` → `minOccurs`/`maxOccurs` |
+| `required`                                                   | `minOccurs="1"`                                                                                |
+| `type: [T, "null"]`, `nullable: true`                        | `nillable="true"`                                                                              |
+| `enum`, `const`, `oneOf` of `const`s                         | `xs:enumeration` (on `xs:boolean`, which allows none: `xs:pattern` `true\|1`)                  |
+| `pattern`                                                    | `xs:pattern` without `^`/`$` (an XSD pattern always matches the whole value)                   |
+| `minLength`, `maxLength`                                     | `xs:minLength`, `xs:maxLength`                                                                 |
+| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum` | `xs:minInclusive`, `xs:maxInclusive`, `xs:minExclusive`, `xs:maxExclusive`                     |
+| `multipleOf` 0.1, 0.01, …                                    | `xs:fractionDigits`                                                                            |
+| `allOf`, `anyOf`, `oneOf`, `if`/`then`/`else`                | their properties join the sequence after the object's own                                      |
+| local `$ref` (`#/$defs/…`, `#/definitions/…`)                | resolved                                                                                       |
 
 Facets are only added where XSD allows them: no length on a date, nothing on a complex type.
 
