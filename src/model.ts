@@ -1,3 +1,4 @@
+import { type Draft, draftOf, forDraft, type UnsupportedKeyword } from './drafts.ts'
 import type { JsonSchema, JsonSchemaOrBoolean, JsonSchemaTypeName } from './schema.ts'
 
 /** The type of a single value. */
@@ -88,6 +89,10 @@ export interface Model {
   readonly children: readonly ModelNode[]
   readonly open: boolean
   readonly schema: JsonSchema
+  /** the draft the schema was read as: its `$schema` or the `draft` option; undefined for all drafts together */
+  readonly draft?: Draft
+  /** keywords left out: not of the schema's draft, or not supported in any XSD version */
+  readonly issues: readonly UnsupportedKeyword[]
 }
 
 export interface ModelOptions {
@@ -95,6 +100,11 @@ export interface ModelOptions {
   readonly elementName?: (key: string, path: readonly string[]) => string
   /** element name of an item of an array that is itself an item of an array; `item` by default */
   readonly arrayItemName?: string
+  /**
+   * The JSON Schema version to read the schema as; the one its `$schema` names by default. Keywords of a later
+   * version are then ignored, as validators of that version do. Without either, keywords of all versions apply.
+   */
+  readonly draft?: Draft
 }
 
 /**
@@ -107,8 +117,10 @@ export interface ModelOptions {
  * the rest is kept in `schema` for outputs that can express it (XSD 1.1 assertions). Local `$ref`s are resolved;
  * a reference back to an ancestor becomes a `ref` node.
  */
-export const toModel = (schema: JsonSchemaOrBoolean, options: ModelOptions = {}): Model => {
-  const rootSchema = toSchema(schema)
+export const toModel = (input: JsonSchemaOrBoolean, options: ModelOptions = {}): Model => {
+  const draft = options.draft ?? (typeof input === 'object' ? draftOf(input.$schema) : undefined)
+  const issues: UnsupportedKeyword[] = []
+  const rootSchema = toSchema(forDraft(input, draft, (issue) => issues.push(issue)))
   const context: Context = {
     root: rootSchema,
     elementName: options.elementName ?? ((key) => key),
@@ -121,6 +133,8 @@ export const toModel = (schema: JsonSchemaOrBoolean, options: ModelOptions = {})
     children: objectChildren(root, [], context, enter([], rootSchema)),
     open: isOpen(root),
     schema: root,
+    ...(draft !== undefined && { draft }),
+    issues,
   }
 }
 

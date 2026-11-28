@@ -12,6 +12,7 @@ export type JsonSchemaOrBoolean = JsonSchema | boolean
  * `nullable`). Other keywords are allowed and ignored.
  */
 export interface JsonSchema {
+  $schema?: string
   $ref?: string
   $defs?: Record<string, JsonSchemaOrBoolean>
   definitions?: Record<string, JsonSchemaOrBoolean>

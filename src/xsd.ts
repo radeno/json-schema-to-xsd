@@ -1,4 +1,5 @@
 import { type AssertionContext, arrayTest, elementTest, objectTest } from './assertions.ts'
+import type { UnsupportedKeyword } from './drafts.ts'
 import { type BuiltinType, DEFAULT_FORMATS, type XsdFormat } from './formats.ts'
 import {
   type Choice,
@@ -12,14 +13,6 @@ import {
 import { PatternError, xsdPattern } from './pattern.ts'
 import type { JsonSchema, JsonSchemaOrBoolean } from './schema.ts'
 import { element, serialize, type XmlElement } from './xml.ts'
-
-/** A part of the JSON Schema the XSD cannot express; the XSD then accepts more than the JSON Schema. */
-export interface UnsupportedKeyword {
-  /** property names from the root to the object or value the keyword belongs to */
-  readonly path: readonly string[]
-  readonly keyword: string
-  readonly message: string
-}
 
 export interface XsdOptions extends ModelOptions {
   /**
@@ -143,6 +136,7 @@ const build = (model: Model, options: XsdOptions): { types: XmlElement[]; rootCo
   const typeName = options.typeName ?? defaultTypeName
   const report: Report = options.onUnsupported ?? (() => {})
   const v11 = options.version === '1.1'
+  for (const issue of model.issues) report(issue)
   const prefix = options.namespacePrefix
   const out: XmlElement[] = []
   const defined = new Map<string, string>()

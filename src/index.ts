@@ -1,3 +1,4 @@
+export { type Draft, draftOf, type UnsupportedKeyword } from './drafts.ts'
 export { type BuiltinType, DEFAULT_FORMATS, type XsdFormat } from './formats.ts'
 export {
   type AnyNode,
@@ -21,7 +22,6 @@ export {
   toXsd,
   toXsdParts,
   toXsdTypes,
-  type UnsupportedKeyword,
   type XsdDocumentOptions,
   type XsdOptions,
   type XsdParts,

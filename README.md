@@ -8,7 +8,8 @@ silently. With `version: '1.1'`, assertions and open content cover nearly all th
   agree on valid or not (XSD 1.0 with libxml2, XSD 1.1 with Xerces-J)
 - One small runtime dependency ([regexpp](https://github.com/eslint-community/regexpp), to translate patterns),
   ESM, Node.js 24+
-- JSON Schema drafts 4, 6, 7, 2019-09 and 2020-12, plus OpenAPI 3.0 `nullable` and number formats
+- JSON Schema drafts 4, 6, 7, 2019-09 and 2020-12, each read by its own rules (`$schema`), plus OpenAPI 3.0
+  `nullable` and number formats
 
 ```sh
 npm install github:radeno/json-schema-to-xsd
@@ -86,17 +87,38 @@ their titles) is made there once.
 
 ### Options
 
-| Option                                           | Meaning                                                                |
-| ------------------------------------------------ | ---------------------------------------------------------------------- |
-| `elementName`                                    | XML element name of a property (the property name by default)          |
-| `typeName`                                       | name of the type at a path (`PersonAddressType` by default)            |
-| `rootTypeName`, `rootElement`, `targetNamespace` | the root and the namespace (`toXsd`)                                   |
-| `formats`                                        | XSD types for formats, replacing the defaults per format               |
-| `documentation`                                  | write titles, descriptions and choice titles as `xs:annotation`        |
-| `arrayItemName`                                  | element of an item of an array of arrays (`item`)                      |
-| `namespacePrefix`                                | prefix of the target namespace for identity constraints when embedding |
-| `onUnsupported`                                  | called for each part of the schema the XSD cannot express              |
-| `version`                                        | `'1.0'` (default) or `'1.1'`                                           |
+| Option                                           | Meaning                                                                  |
+| ------------------------------------------------ | ------------------------------------------------------------------------ |
+| `elementName`                                    | XML element name of a property (the property name by default)            |
+| `typeName`                                       | name of the type at a path (`PersonAddressType` by default)              |
+| `rootTypeName`, `rootElement`, `targetNamespace` | the root and the namespace (`toXsd`)                                     |
+| `formats`                                        | XSD types for formats, replacing the defaults per format                 |
+| `documentation`                                  | write titles, descriptions and choice titles as `xs:annotation`          |
+| `arrayItemName`                                  | element of an item of an array of arrays (`item`)                        |
+| `namespacePrefix`                                | prefix of the target namespace for identity constraints when embedding   |
+| `onUnsupported`                                  | called for each part of the schema the XSD cannot express                |
+| `version`                                        | `'1.0'` (default) or `'1.1'`                                             |
+| `draft`                                          | the JSON Schema version to read the schema as (its `$schema` by default) |
+
+## JSON Schema versions
+
+The drafts differ: a keyword of a later draft means nothing to a validator of an earlier one, and 2020-12 replaced
+`items` as an array (a tuple) with `prefixItems`. The schema is read as the draft its `$schema` names, or the
+`draft` option (`'draft-04'`, `'draft-06'`, `'draft-07'`, `'2019-09'`, `'2020-12'`):
+
+| Keyword                                                                            | Read in                                        |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `dependentRequired`, `dependentSchemas`, `minContains`, `maxContains`              | 2019-09 and later; ignored before              |
+| `prefixItems`                                                                      | 2020-12; ignored before                        |
+| `items` as an array, `additionalItems`                                             | up to 2019-09; in 2020-12 an error, or ignored |
+| `exclusiveMinimum`/`exclusiveMaximum` as booleans (on `minimum`/`maximum`)         | draft 4 (and OpenAPI 3.0)                      |
+| `dependencies`                                                                     | all drafts                                     |
+| `const`, `contains`, `propertyNames`, `if`/`then`/`else` (added in drafts 6 and 7) | all drafts, as in ajv                          |
+
+A keyword ignored because of the draft is reported through `onUnsupported` (and in `model.issues`): it is most
+likely a mistake in the schema. Without `$schema` and `draft`, the keywords of all drafts apply together; they do
+not conflict. Draft 3 (`required: true` on a property) is refused. Keywords next to `$ref` apply in every draft,
+as in ajv (the specification of drafts 4 to 7 ignores them).
 
 ## Mapping
 
@@ -195,6 +217,13 @@ XSD 1.0 has no way to say these; the XSD then accepts more than the JSON Schema:
 - `multipleOf` other than the steps above, `uniqueItems` of other items, objects in `enum`/`const`, format `regex`
 - `minItems` on an **optional** array (see below)
 
+In any XSD version, and ignored:
+
+- `unevaluatedProperties`, `unevaluatedItems` (they depend on what the other keywords evaluated); declare
+  `additionalProperties` or `items` instead
+- `$dynamicRef`, `$recursiveRef`
+- keywords that are not of the schema's draft (see [JSON Schema versions](#json-schema-versions))
+
 ### Inherent to XML
 
 - Text carries no JSON type: `"5"` and `5` look the same, so a value valid for one member of a union is accepted
@@ -226,9 +255,14 @@ npm run check   # biome, tsc, vitest (ajv equivalence and libxml2 validation, no
 npm run build
 ```
 
+Each test document is validated by ajv for the schema's draft (ajv-draft-04, ajv, Ajv2019, Ajv2020) and by the
+generated XSD; the verdicts must be the same.
+
 The XSD 1.1 tests run when `XERCES_HOME` points at an unpacked
 [Xerces-J 2.12.2 xml-schema-1.1](https://archive.apache.org/dist/xerces/j/binaries/) (and Java is installed), as in CI;
-otherwise they are skipped.
+otherwise they are skipped. There is no XSD 1.1 validator for JavaScript: libxml2 (and so xmllint-wasm, libxmljs)
+implements XSD 1.0 only, SaxonJS validates no schemas, and Xerces-C has no 1.1; Xerces-J and Saxon-EE are the
+implementations.
 
 ## License
 
